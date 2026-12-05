@@ -373,6 +373,19 @@ function load() {
   return defState();
 }
 let S = load();
+// Corrección: si las cuotas "ya pagadas" caen en el futuro, la fecha cargada era la de la próxima cuota
+(function fixLoanDates() {
+  const t = todayISO(); let changed = false;
+  (S.loans || []).forEach(l => {
+    const pre = Number(l.prepaid) || 0;
+    if (pre > 0 && pre < l.n && l.first && loanDue(l, pre) > t) {
+      const fd = l.first;
+      l.first = dueInMonth(addMonths(ymOf(fd), -pre), +fd.slice(8));
+      changed = true;
+    }
+  });
+  if (changed) localStorage.setItem(KEY, JSON.stringify(S));
+})();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
 let curYM = ymOf(todayISO());
 let view = 'home';
@@ -1023,7 +1036,7 @@ function settingsSheet() {
     <button class="setrow" data-act="import"><span>📂 Restaurar copia<small>Reemplaza los datos actuales</small></span>›</button>
     <button class="setrow" data-act="csv"><span>📊 Exportar a Excel (CSV)<small>Todos los movimientos</small></span>›</button>
     <button class="setrow" data-act="wipe" style="color:var(--out)"><span>🗑️ Borrar todo<small>No se puede deshacer</small></span>›</button>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.0</p>`, sh => {
+    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.4</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
     $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
@@ -1189,7 +1202,9 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetOpen) render(); });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}));
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || sheetOpen) return; reloaded = true; location.reload(); });
 }
 applyTheme();
 render();
