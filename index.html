@@ -316,6 +316,25 @@ nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs 
 .lcard .lh b{font-size:14.5px;font-weight:700;white-space:nowrap}
 .progress.thin{height:5px;margin:7px 0 5px}
 .lcard .lm{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);gap:8px}
+
+.bal .brow{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;padding:3px 0}
+.bal .brow small{color:var(--muted)}
+.bal .brow b{font-weight:650}
+.state{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px}
+.state.ok{background:var(--in-soft);color:var(--in)}.state.mid{background:var(--chip);color:var(--text)}
+.state.low{background:var(--warn-soft);color:var(--warn)}.state.neg{background:var(--out-soft);color:var(--out)}
+.stack{display:flex;height:10px;border-radius:99px;overflow:hidden;background:var(--chip);margin:10px 0 6px;gap:2px}
+.stack i{display:block;height:100%}
+.s1{background:var(--out)}.s2{background:#e0a800}.s3{background:var(--in)}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+.bal .result{display:flex;gap:10px;margin-top:10px}
+.bal .result>div{flex:1;background:var(--in-soft);border-radius:12px;padding:9px 12px}
+.bal .result small{display:block;font-size:11.5px;color:var(--muted);font-weight:600}
+.bal .result b{font-size:18px;font-weight:750;color:var(--in)}
+.bal .result .mg{flex:0 0 32%;background:var(--chip)}.bal .result .mg b{color:var(--text)}
+.bal .result.neg>div:first-child{background:var(--out-soft)}.bal .result.neg>div:first-child b{color:var(--out)}
+.bal .note{font-size:12px;color:var(--muted);margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -570,6 +589,47 @@ function movRow(m) {
   </button></div>`;
 }
 
+/* ============ Balance fijo: ingresos vs gastos fijos ============ */
+function fixedBalance(ym) {
+  const act = S.fixed.filter(f => f.active !== false && (!f.start || ym >= f.start));
+  const amt = f => { const mv = fixedMov(f, ym); return mv ? mv.amount : f.amount; };
+  const inc = sum(act.filter(f => f.type === 'in'), amt);
+  const fix = sum(act.filter(f => f.type === 'out'), amt);
+  let cuo = 0, nCuo = 0;
+  S.loans.forEach(l => {
+    if (l.dir !== 'debo') return;
+    const paid = loanPaid(l);
+    for (let i = 1; i <= l.n; i++) if (ymOf(loanDue(l, i)) === ym) { cuo += paid[i] ? paid[i].amount : l.cuota; nCuo++; }
+  });
+  const sob = inc - fix - cuo;
+  return { inc, fix, cuo, nCuo, sob, margin: inc ? sob / inc * 100 : 0 };
+}
+function balanceCard(ym) {
+  const b = fixedBalance(ym);
+  if (!b.inc && !b.fix && !b.cuo) return '';
+  const mes = MES[+ym.slice(5) - 1].toLowerCase();
+  if (!b.inc) return `<div class="card"><h3>Ingresos vs gastos fijos</h3><div class="muted" style="font-size:13px">Cargá tus <b>ingresos fijos</b> (sueldo, honorarios…) en la pestaña Fijos para ver cuánto te sobra cada mes.</div></div>`;
+  const m = Math.round(b.margin);
+  const st = m >= 30 ? ['ok', 'Saludable'] : m >= 15 ? ['mid', 'Aceptable'] : m >= 0 ? ['low', 'Muy justo'] : ['neg', 'No alcanza'];
+  const base = Math.max(b.inc, b.fix + b.cuo);
+  const pct = v => Math.max(0, v / base * 100);
+  const perDay = b.sob > 0 ? b.sob / dim(ym) : 0;
+  return `<div class="card bal"><h3>Ingresos vs gastos fijos <span class="state ${st[0]}">${st[1]}</span></h3>
+    <div class="brow"><span>💼 Ingresos fijos</span><b class="num in">${money(b.inc)}</b></div>
+    <div class="brow"><span>🏠 Gastos fijos</span><b class="num">−${money(b.fix)}</b></div>
+    ${b.cuo ? `<div class="brow"><span>🏦 Cuotas de préstamos <small>(${b.nCuo})</small></span><b class="num">−${money(b.cuo)}</b></div>` : ''}
+    <div class="stack">
+      <i class="s1" style="width:${pct(b.fix)}%"></i><i class="s2" style="width:${pct(b.cuo)}%"></i><i class="s3" style="width:${pct(Math.max(0, b.sob))}%"></i>
+    </div>
+    <div class="legend"><span><i class="s1"></i>Fijos ${Math.round(b.fix / b.inc * 100)}%</span>${b.cuo ? `<span><i class="s2"></i>Cuotas ${Math.round(b.cuo / b.inc * 100)}%</span>` : ''}<span><i class="s3"></i>Sobra ${Math.max(0, m)}%</span></div>
+    <div class="result ${b.sob < 0 ? 'neg' : ''}">
+      <div><small>${b.sob < 0 ? 'Te falta' : 'Te sobra'} en ${mes}</small><b class="num">${money(Math.abs(b.sob))}</b></div>
+      <div class="mg"><small>Margen</small><b class="num">${m}%</b></div>
+    </div>
+    <p class="note">${b.sob < 0 ? 'Tus gastos fijos y cuotas superan tus ingresos fijos este mes.' : `Para gastos del día a día te quedan ≈ <b class="num">${money(perDay)}</b> por día.`}</p>
+  </div>`;
+}
+
 function renderHome() {
   const ym = curYM, ms = S.movs.filter(m => ymOf(m.date) === ym);
   const t = todayISO(), nowYM = ymOf(t), isNow = ym === nowYM;
@@ -634,6 +694,8 @@ function renderHome() {
     <button class="tile" ${next ? `data-act="pay" data-k="${next.k}" data-id="${next.id}" data-x="${next.x}"` : ''}><span class="ti">📅</span><small>Próximo pago</small>${next ? `<b class="num">${money(next.amount)}</b><em class="${next.due < t ? 'out' : ''}">${esc(next.name)} · ${next.due < t ? 'vencido' : dayDiff(next.due) === 0 ? 'hoy' : shortD(next.due)}</em>` : '<b>—</b><em>Sin pagos</em>'}</button>
     <button class="tile" data-act="nav" data-v="loans"><span class="ti">🏦</span><small>Deuda en préstamos</small><b class="num">${money(debo)}</b><em>${nDebo ? nDebo + ' préstamo' + (nDebo > 1 ? 's' : '') + ' activo' + (nDebo > 1 ? 's' : '') : 'Sin deudas 🎉'}</em></button>
   </div>`;
+
+  h += balanceCard(ym);
 
   // 3) Agenda de pendientes
   h += `<div class="card" id="pendcard"><h3>Pendientes de ${mes}<span class="muted" style="font-weight:600">${pend.length}</span></h3>`;
@@ -702,7 +764,7 @@ function renderFixed() {
   const paidOut = sum(outF.filter(f => fixedMov(f, ym)), f => fixedMov(f, ym).amount);
   const totOut = sum(outF, f => fixedMov(f, ym) ? fixedMov(f, ym).amount : f.amount);
   const doneCount = outF.filter(f => fixedMov(f, ym)).length;
-  let h = `<div class="card"><h3>Gastos fijos de ${MES[+ym.slice(5) - 1].toLowerCase()} <span class="muted num" style="font-weight:600">${doneCount}/${outF.length} pagados</span></h3>
+  let h = balanceCard(ym) + `<div class="card"><h3>Gastos fijos de ${MES[+ym.slice(5) - 1].toLowerCase()} <span class="muted num" style="font-weight:600">${doneCount}/${outF.length} pagados</span></h3>
     <div class="progress"><div style="width:${totOut ? paidOut / totOut * 100 : 0}%"></div></div>
     <div class="meta" style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Pagado <b class="num" style="color:var(--text)">${money(paidOut)}</b></span><span class="muted">Falta <b class="num out">${money(totOut - paidOut)}</b></span></div>
     ${inF.length ? `<div style="margin-top:10px;font-size:13px" class="muted">Ingresos fijos esperados: <b class="num in">${money(sum(inF))}</b></div>` : ''}
@@ -1098,7 +1160,7 @@ function settingsSheet() {
     <button class="setrow" data-act="import"><span>📂 Restaurar copia<small>Reemplaza los datos actuales</small></span>›</button>
     <button class="setrow" data-act="csv"><span>📊 Exportar a Excel (CSV)<small>Todos los movimientos</small></span>›</button>
     <button class="setrow" data-act="wipe" style="color:var(--out)"><span>🗑️ Borrar todo<small>No se puede deshacer</small></span>›</button>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.7</p>`, sh => {
+    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.8</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
     $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
