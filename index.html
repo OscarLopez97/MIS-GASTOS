@@ -309,6 +309,13 @@ nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs 
 .seg.sub button{font-size:13px;padding:9px 6px}
 .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:99px;background:var(--out);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-left:3px}
 .badge.g{background:var(--line);color:var(--text)}
+.lcard{margin:8px 0}
+.lcard .swpad{padding:10px 14px}
+.lcard .lh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lcard .lh .name{font-size:14.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lcard .lh b{font-size:14.5px;font-weight:700;white-space:nowrap}
+.progress.thin{height:5px;margin:7px 0 5px}
+.lcard .lm{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);gap:8px}
 </style>
 </head>
 <body>
@@ -769,16 +776,12 @@ function renderLoans() {
   const sorted = list.map(l => ({ l, st: loanStats(l) })).sort((a, b) => (!a.st.next) - (!b.st.next) || (a.st.next ? loanDue(a.l, a.st.next) : '').localeCompare(b.st.next ? loanDue(b.l, b.st.next) : ''));
   sorted.forEach(({ l, st }) => {
     const nd = st.next ? loanDue(l, st.next) : null;
-    h += `<div class="card sw swcard"><button class="sw-del" data-act="del" data-k="loan" data-id="${l.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="sw-row swpad"><button class="loan" data-act="loan" data-id="${l.id}">
-      <div class="head"><div><div class="name">${esc(l.name)}${l.dir !== 'debo' ? '' : l.tipo ? `<span class="tag">${TIPOS[l.tipo][1]} ${TIPOS[l.tipo][0]}</span>` : '<span class="tag pend" data-act="edit-loan" data-id="' + l.id + '">Elegir tipo</span>'}</div><div class="who">${esc(l.who || '')}${l.who ? ' · ' : ''}Cuota ${money(l.cuota)}</div></div>
-      <div class="amt num ${l.dir === 'debo' ? 'out' : 'in'}" style="text-align:right;font-weight:800">${money(st.remaining)}<small class="muted" style="display:block;font-weight:500;font-size:11.5px">${l.dir === 'debo' ? 'restante' : 'por cobrar'}</small></div></div>
-      <div class="progress"><div style="width:${st.pct}%"></div></div>
-      <div class="meta"><span>${st.paidCount}/${l.n} cuotas</span><span>${Math.round(st.pct)}%</span></div>
-    </button>
-    ${nd ? `<div class="next"><div><div style="font-weight:650">Cuota ${st.next} · ${money(l.cuota)}</div><div class="s ${dayDiff(nd) < 0 ? 'out' : 'muted'}" style="font-size:13px">${dueText(nd)}${st.overdue > 1 ? ` · ${st.overdue} vencidas` : ''}</div></div>
-      <button class="paybtn" data-act="pay" data-k="loan" data-id="${l.id}" data-x="${st.next}">${l.dir === 'debo' ? 'Pagar' : 'Cobrar'}</button></div>`
-      : `<div class="next"><span class="done">🎉 ${l.dir === 'debo' ? 'Préstamo pagado' : 'Cobrado completo'}</span></div>`}
-    </div></div>`;
+    h += `<div class="card sw swcard lcard">${'<button class="sw-del" data-act="del" data-k="loan" data-id="' + l.id + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button>'}<div class="sw-row swpad"><button class="loan" data-act="loan" data-id="${l.id}">
+      <div class="lh"><div class="name">${esc(l.name)}${l.dir !== 'debo' ? '' : l.tipo ? `<span class="tag">${TIPOS[l.tipo][1]} ${TIPOS[l.tipo][0]}</span>` : '<span class="tag pend" data-act="edit-loan" data-id="' + l.id + '">Elegir tipo</span>'}</div>
+        <b class="num ${st.next ? (l.dir === 'debo' ? 'out' : 'in') : 'in'}">${st.next ? money(st.remaining) : '✓ Pagado'}</b></div>
+      <div class="progress thin"><div style="width:${st.pct}%"></div></div>
+      <div class="lm"><span>${st.paidCount}/${l.n} · ${nd ? `<span class="${dayDiff(nd) < 0 ? 'out' : ''}">${dayDiff(nd) < 0 ? 'venció' : 'próx.'} ${shortD(nd)}</span>` : 'terminado 🎉'}</span><span class="num">${money(l.cuota)}/mes</span></div>
+    </button></div></div>`;
   });
   h += `<button class="btn sec" data-act="new-loan">+ Nuevo préstamo</button><p class="hint">← Deslizá un préstamo a la izquierda para borrarlo</p>`;
   return h;
@@ -1095,7 +1098,7 @@ function settingsSheet() {
     <button class="setrow" data-act="import"><span>📂 Restaurar copia<small>Reemplaza los datos actuales</small></span>›</button>
     <button class="setrow" data-act="csv"><span>📊 Exportar a Excel (CSV)<small>Todos los movimientos</small></span>›</button>
     <button class="setrow" data-act="wipe" style="color:var(--out)"><span>🗑️ Borrar todo<small>No se puede deshacer</small></span>›</button>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.6</p>`, sh => {
+    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.7</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
     $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
