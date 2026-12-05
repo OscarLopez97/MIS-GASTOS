@@ -81,6 +81,7 @@ header .wrap{max-width:640px;margin:0 auto}
 .row .s{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .amt{font-weight:700;text-align:right;font-size:15px}
 .row .amt small{display:block;font-weight:500;font-size:11.5px;color:var(--muted)}
+.row .amt small.out{color:var(--out)}
 .tag{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;background:var(--chip);color:var(--muted);margin-left:4px;vertical-align:1px}
 .tag.ok{background:var(--in-soft);color:var(--in)}
 .tag.bad{background:var(--out-soft);color:var(--out)}
@@ -590,19 +591,34 @@ function movRow(m) {
 }
 
 /* ============ Balance fijo: ingresos vs gastos fijos ============ */
-function fixedBalance(ym) {
-  const act = S.fixed.filter(f => f.active !== false && (!f.start || ym >= f.start));
-  const amt = f => { const mv = fixedMov(f, ym); return mv ? mv.amount : f.amount; };
-  const inc = sum(act.filter(f => f.type === 'in'), amt);
-  const fix = sum(act.filter(f => f.type === 'out'), amt);
-  let cuo = 0, nCuo = 0;
+// Cuotas que debo y que salen de la plata de este mes.
+// No cuenta las que ya estaban pagadas al cargar el préstamo ("cuotas ya pagadas")
+// ni las que pagaste por adelantado en un mes anterior: esa plata ya no sale este mes.
+function monthCuotas(ym) {
+  const list = [], before = [];
   S.loans.forEach(l => {
     if (l.dir !== 'debo') return;
-    const paid = loanPaid(l);
-    for (let i = 1; i <= l.n; i++) if (ymOf(loanDue(l, i)) === ym) { cuo += paid[i] ? paid[i].amount : l.cuota; nCuo++; }
+    const paid = loanPaid(l), pre = Number(l.prepaid) || 0;
+    for (let i = 1; i <= l.n; i++) {
+      const due = loanDue(l, i);
+      if (ymOf(due) !== ym) continue;
+      const mv = paid[i];
+      if (i <= pre || (mv && ymOf(mv.date) < ym)) { before.push({ l, i, amount: mv ? mv.amount : l.cuota }); continue; }
+      list.push({ l, i, due, mv, amount: mv ? mv.amount : l.cuota });
+    }
   });
+  list.sort((a, b) => a.due.localeCompare(b.due));
+  return { list, before };
+}
+const fixedAmt = (f, ym) => { const mv = fixedMov(f, ym); return mv ? mv.amount : f.amount; };
+function fixedBalance(ym) {
+  const act = S.fixed.filter(f => fixedActive(f, ym));
+  const inc = sum(act.filter(f => f.type === 'in'), f => fixedAmt(f, ym));
+  const fix = sum(act.filter(f => f.type === 'out'), f => fixedAmt(f, ym));
+  const mc = monthCuotas(ym);
+  const cuo = sum(mc.list), nCuo = mc.list.length;
   const sob = inc - fix - cuo;
-  return { inc, fix, cuo, nCuo, sob, margin: inc ? sob / inc * 100 : 0 };
+  return { inc, fix, cuo, nCuo, nBefore: mc.before.length, amtBefore: sum(mc.before), sob, margin: inc ? sob / inc * 100 : 0 };
 }
 function balanceCard(ym) {
   const b = fixedBalance(ym);
@@ -618,6 +634,7 @@ function balanceCard(ym) {
     <div class="brow"><span>💼 Ingresos fijos</span><b class="num in">${money(b.inc)}</b></div>
     <div class="brow"><span>🏠 Gastos fijos</span><b class="num">−${money(b.fix)}</b></div>
     ${b.cuo ? `<div class="brow"><span>🏦 Cuotas de préstamos <small>(${b.nCuo})</small></span><b class="num">−${money(b.cuo)}</b></div>` : ''}
+    ${b.nBefore ? `<div class="brow"><small>${b.nBefore} cuota${b.nBefore > 1 ? 's' : ''} de ${mes} ya pagada${b.nBefore > 1 ? 's' : ''} antes (${money(b.amtBefore)}), no se cuenta${b.nBefore > 1 ? 'n' : ''}</small></div>` : ''}
     <div class="stack">
       <i class="s1" style="width:${pct(b.fix)}%"></i><i class="s2" style="width:${pct(b.cuo)}%"></i><i class="s3" style="width:${pct(Math.max(0, b.sob))}%"></i>
     </div>
@@ -769,8 +786,14 @@ function renderFixed() {
     <div class="meta" style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Pagado <b class="num" style="color:var(--text)">${money(paidOut)}</b></span><span class="muted">Falta <b class="num out">${money(totOut - paidOut)}</b></span></div>
     ${inF.length ? `<div style="margin-top:10px;font-size:13px" class="muted">Ingresos fijos esperados: <b class="num in">${money(sum(inF))}</b></div>` : ''}
   </div>`;
-  const section = (title, list) => !list.length ? '' : `<div class="dayhead"><span>${title}</span></div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${list.map(f => {
+  // Saldo corrido: arranca con los ingresos fijos y se va restando cada gasto fijo y cada cuota del mes
+  const b = fixedBalance(ym), mes = MES[+ym.slice(5) - 1].toLowerCase();
+  let run = b.inc;
+  const quedaTxt = v => `<small class="${v < 0 ? 'out' : ''}">${v < 0 ? 'falta' : 'queda'} ${money(Math.abs(v))}</small>`;
+  const section = (title, list, total, running) => !list.length ? '' : `<div class="dayhead"><span>${title}</span>${total != null ? `<span class="num">${total}</span>` : ''}</div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${list.map(f => {
     const active = fixedActive(f, ym), mv = fixedMov(f, ym), due = fixedDue(f, ym);
+    let queda = '';
+    if (running && active) { run -= fixedAmt(f, ym); queda = quedaTxt(run); }
     const skipped = (f.skip || []).includes(ym);
     let status, chk = '';
     if (f.active === false) status = '<span class="tag">Pausado</span>';
@@ -783,10 +806,26 @@ function renderFixed() {
     else if (skipped) chk = `<button class="check" data-act="unskip" data-id="${f.id}" aria-label="Reactivar este mes" style="font-size:14px;color:var(--muted)">↺</button>`;
     return `<div class="sw"><button class="sw-del" data-act="del" data-k="fix" data-id="${f.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="row sw-row"><div class="ava ${f.type}" style="${active || skipped ? '' : 'opacity:.55'}">${catEmoji(f.cat, f.type)}</div>
       <button class="mid" data-act="edit-fix" data-id="${f.id}" style="text-align:left"><div class="t">${esc(f.name)}</div><div class="s">${status.replace('class="tag', 'style="margin:0 4px 0 0" class="tag')}Día ${f.day}</div></button>
-      <div class="amt num ${f.type}">${money(mv ? mv.amount : f.amount)}</div>${chk}</div></div>`;
+      <div class="amt num ${f.type}">${running && active ? '−' : ''}${money(mv ? mv.amount : f.amount)}${queda}</div>${chk}</div></div>`;
   }).join('')}</div></div>`;
-  h += section('Ingresos fijos', fx.filter(f => f.type === 'in'));
-  h += section('Gastos fijos', fx.filter(f => f.type === 'out'));
+  h += section('Ingresos fijos', fx.filter(f => f.type === 'in'), `<span class="in">${money(b.inc)}</span>`);
+  h += section('Gastos fijos', fx.filter(f => f.type === 'out'), '−' + money(b.fix), true);
+  // Cuotas de préstamos del mes, siguiendo el saldo corrido
+  const mc = monthCuotas(ym);
+  if (mc.list.length) {
+    h += `<div class="dayhead"><span>Cuotas de ${mes}</span><span class="num">−${money(b.cuo)}</span></div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${mc.list.map(c => {
+      run -= c.amount;
+      const late = !c.mv && dayDiff(c.due) < 0;
+      const status = c.mv ? '<span class="tag ok" style="margin:0 4px 0 0">Pagado</span>' : late ? '<span class="tag bad" style="margin:0 4px 0 0">Vencido</span>' : '<span class="tag pend" style="margin:0 4px 0 0">Pendiente</span>';
+      const chk = c.mv ? `<button class="check on" data-act="unpay" data-mid="${c.mv.id}" aria-label="Desmarcar">✓</button>` : `<button class="check ${late ? 'due' : ''}" data-act="pay" data-k="loan" data-id="${c.l.id}" data-x="${c.i}" aria-label="Marcar pagado">✓</button>`;
+      return `<div class="row"><div class="ava out">${c.l.tipo === 'comercio' ? '🏪' : '🏦'}</div>
+        <button class="mid" data-act="loan" data-id="${c.l.id}" style="text-align:left"><div class="t">${esc(c.l.name)}</div><div class="s">${status}Cuota ${c.i}/${c.l.n} · ${shortD(c.due)}</div></button>
+        <div class="amt num out">−${money(c.amount)}${quedaTxt(run)}</div>${chk}</div>`;
+    }).join('')}</div></div>`;
+  }
+  if (b.inc || b.fix || b.cuo) h += `<div class="card bal" style="margin-top:10px"><div class="result ${b.sob < 0 ? 'neg' : ''}" style="margin-top:0">
+      <div><small>${b.sob < 0 ? 'Te falta' : 'Te queda'} en ${mes} después de fijos y cuotas</small><b class="num">${money(Math.abs(b.sob))}</b></div>
+    </div>${b.nBefore ? `<p class="note">No se cuenta${b.nBefore > 1 ? 'n' : ''} ${b.nBefore} cuota${b.nBefore > 1 ? 's' : ''} de ${mes} que ya estaba${b.nBefore > 1 ? 'n' : ''} pagada${b.nBefore > 1 ? 's' : ''}.</p>` : ''}</div>`;
   h += `<button class="btn sec" data-act="new-fix">+ Nuevo fijo</button><p class="hint">← Deslizá un fijo a la izquierda para borrarlo</p>`;
   return h;
 }
