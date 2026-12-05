@@ -266,6 +266,19 @@ nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs 
 .cats{gap:6px}.cat{padding:7px 2px;font-size:10.5px;border-radius:11px}.cat i{font-size:19px}
 .setrow{padding:11px 0;font-size:14.5px}
 .toast{bottom:calc(80px + env(safe-area-inset-bottom));padding:11px 14px;font-size:14px}
+
+/* Deslizar para borrar */
+.sw{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+.list>.sw:last-child{border-bottom:0}
+.sw>.row{border-bottom:0}
+.sw-row{position:relative;z-index:1;background:var(--card);transition:transform .22s cubic-bezier(.2,.8,.2,1);touch-action:pan-y}
+.sw-del{position:absolute;right:0;top:0;bottom:0;width:78px;background:var(--out);color:#fff;font-weight:700;font-size:11.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.sw-del svg{width:20px;height:20px}
+.swcard{padding:0;border-bottom:0}
+.swcard .sw-del{border-radius:0 16px 16px 0;width:90px}
+.swpad{padding:12px 14px;border-radius:16px}
+.card{overflow:hidden}.list>.sw{margin:0 -14px}.list>.sw>.sw-row{padding-left:14px;padding-right:14px}
+.hint{text-align:center;font-size:11.5px;color:var(--muted);margin:10px 0 0}
 </style>
 </head>
 <body>
@@ -500,11 +513,11 @@ function pendRow(it, showCheck = true) {
 }
 function movRow(m) {
   const tag = m.src ? (m.src.k === 'loan' ? `<span class="tag">Cuota ${m.src.n}</span>` : '<span class="tag">Fijo</span>') : '';
-  return `<button class="row" data-act="edit-mov" data-id="${m.id}">
+  return `<div class="sw"><button class="sw-del" data-act="del" data-k="mov" data-id="${m.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><button class="row sw-row" data-act="edit-mov" data-id="${m.id}">
     <div class="ava ${m.type}">${catEmoji(m.cat, m.type)}</div>
     <div class="mid"><div class="t">${esc(m.note || m.cat)}${tag}</div><div class="s">${esc(m.note ? m.cat : '')}${m.note ? ' · ' : ''}${shortD(m.date)}</div></div>
     <div class="amt num ${m.type}">${money(m.type === 'in' ? m.amount : -m.amount, true)}</div>
-  </button>`;
+  </button></div>`;
 }
 
 function renderHome() {
@@ -605,7 +618,7 @@ function renderMovs() {
     const net = sum(list, m => m.type === 'in' ? m.amount : -m.amount);
     h += `<div class="dayhead"><span>${dayHead(d)}</span><span class="num">${money(net, true)}</span></div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${list.map(movRow).join('')}</div></div>`;
   });
-  return h;
+  return h + '<p class="hint">← Deslizá un movimiento a la izquierda para borrarlo</p>';
 }
 
 function renderFixed() {
@@ -634,14 +647,13 @@ function renderFixed() {
     else status = '<span class="tag pend">Pendiente</span>';
     if (active) chk = mv ? `<button class="check on" data-act="unpay" data-mid="${mv.id}" aria-label="Desmarcar">✓</button>` : `<button class="check ${dayDiff(due) < 0 ? 'due' : ''}" data-act="pay" data-k="fix" data-id="${f.id}" data-x="${ym}" aria-label="Marcar pagado">✓</button>`;
     else if (skipped) chk = `<button class="check" data-act="unskip" data-id="${f.id}" aria-label="Reactivar este mes" style="font-size:14px;color:var(--muted)">↺</button>`;
-    return `<div class="row" style="${active || skipped ? '' : 'opacity:.55'}">
-      <div class="ava ${f.type}">${catEmoji(f.cat, f.type)}</div>
+    return `<div class="sw"><button class="sw-del" data-act="del" data-k="fix" data-id="${f.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="row sw-row"><div class="ava ${f.type}" style="${active || skipped ? '' : 'opacity:.55'}">${catEmoji(f.cat, f.type)}</div>
       <button class="mid" data-act="edit-fix" data-id="${f.id}" style="text-align:left"><div class="t">${esc(f.name)}</div><div class="s">${status.replace('class="tag', 'style="margin:0 4px 0 0" class="tag')}Día ${f.day}</div></button>
-      <div class="amt num ${f.type}">${money(mv ? mv.amount : f.amount)}</div>${chk}</div>`;
+      <div class="amt num ${f.type}">${money(mv ? mv.amount : f.amount)}</div>${chk}</div></div>`;
   }).join('')}</div></div>`;
   h += section('Ingresos fijos', fx.filter(f => f.type === 'in'));
   h += section('Gastos fijos', fx.filter(f => f.type === 'out'));
-  h += `<button class="btn sec" data-act="new-fix">+ Nuevo fijo</button>`;
+  h += `<button class="btn sec" data-act="new-fix">+ Nuevo fijo</button><p class="hint">← Deslizá un fijo a la izquierda para borrarlo</p>`;
   return h;
 }
 
@@ -658,7 +670,7 @@ function renderLoans() {
   const sorted = list.map(l => ({ l, st: loanStats(l) })).sort((a, b) => (!a.st.next) - (!b.st.next) || (a.st.next ? loanDue(a.l, a.st.next) : '').localeCompare(b.st.next ? loanDue(b.l, b.st.next) : ''));
   sorted.forEach(({ l, st }) => {
     const nd = st.next ? loanDue(l, st.next) : null;
-    h += `<div class="card"><button class="loan" data-act="loan" data-id="${l.id}">
+    h += `<div class="card sw swcard"><button class="sw-del" data-act="del" data-k="loan" data-id="${l.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="sw-row swpad"><button class="loan" data-act="loan" data-id="${l.id}">
       <div class="head"><div><div class="name">${esc(l.name)}</div><div class="who">${esc(l.who || '')}${l.who ? ' · ' : ''}Cuota ${money(l.cuota)}</div></div>
       <div class="amt num ${l.dir === 'debo' ? 'out' : 'in'}" style="text-align:right;font-weight:800">${money(st.remaining)}<small class="muted" style="display:block;font-weight:500;font-size:11.5px">${l.dir === 'debo' ? 'restante' : 'por cobrar'}</small></div></div>
       <div class="progress"><div style="width:${st.pct}%"></div></div>
@@ -667,9 +679,9 @@ function renderLoans() {
     ${nd ? `<div class="next"><div><div style="font-weight:650">Cuota ${st.next} · ${money(l.cuota)}</div><div class="s ${dayDiff(nd) < 0 ? 'out' : 'muted'}" style="font-size:13px">${dueText(nd)}${st.overdue > 1 ? ` · ${st.overdue} vencidas` : ''}</div></div>
       <button class="paybtn" data-act="pay" data-k="loan" data-id="${l.id}" data-x="${st.next}">${l.dir === 'debo' ? 'Pagar' : 'Cobrar'}</button></div>`
       : `<div class="next"><span class="done">🎉 ${l.dir === 'debo' ? 'Préstamo pagado' : 'Cobrado completo'}</span></div>`}
-    </div>`;
+    </div></div>`;
   });
-  h += `<button class="btn sec" data-act="new-loan">+ Nuevo préstamo</button>`;
+  h += `<button class="btn sec" data-act="new-loan">+ Nuevo préstamo</button><p class="hint">← Deslizá un préstamo a la izquierda para borrarlo</p>`;
   return h;
 }
 
@@ -1031,9 +1043,54 @@ function loadDemo() {
   commit('Datos de ejemplo cargados');
 }
 
+
+/* ============ Deslizar para borrar ============ */
+let openSw = null, swipedAt = 0, swClosedAt = 0;
+const openSwJustClosed = () => Date.now() - swClosedAt < 50;
+function closeSw() { if (openSw) { openSw.style.transform = ''; openSw = null; swClosedAt = Date.now(); } }
+(() => {
+  let row = null, x0 = 0, y0 = 0, base = 0, dx = 0, mode = null, W = 78;
+  document.addEventListener('touchstart', e => {
+    const r = e.target.closest('.sw-row'); if (!r || sheetOpen) return;
+    if (openSw && openSw !== r) closeSw();
+    row = r; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; mode = null; dx = 0;
+    W = r.parentElement.querySelector('.sw-del').offsetWidth;
+    base = openSw === r ? -W : 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!row) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!mode) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) mode = 'x'; else if (Math.abs(my) > 8) { mode = 'y'; } }
+    if (mode !== 'x') return;
+    dx = mx; row.style.transition = 'none';
+    const t = Math.min(0, Math.max(-W - 30, base + dx));
+    row.style.transform = `translateX(${t}px)`;
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!row) return;
+    row.style.transition = '';
+    if (mode === 'x') {
+      swipedAt = Date.now();
+      if (base + dx < -W / 2) { row.style.transform = `translateX(${-W}px)`; openSw = row; try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} }
+      else { row.style.transform = ''; if (openSw === row) openSw = null; }
+    }
+    row = null; mode = null;
+  });
+})();
+function delItem(k, id) {
+  const u = snap();
+  openSw = null;
+  if (k === 'mov') { S.movs = S.movs.filter(x => x.id !== id); commit('Movimiento borrado', u); }
+  else if (k === 'fix') { S.fixed = S.fixed.filter(x => x.id !== id); commit('Fijo borrado', u); }
+  else if (k === 'loan') { S.loans = S.loans.filter(x => x.id !== id); commit('Préstamo borrado', u); }
+}
+
 /* ============ Eventos ============ */
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (Date.now() - swipedAt < 400) { e.preventDefault(); return; }
+  const el = e.target.closest('[data-act]');
+  if (openSw && !(el && el.dataset.act === 'del')) { closeSw(); if (!el || openSwJustClosed()) return; }
+  if (!el) return;
   const a = el.dataset.act, ds = el.dataset;
   switch (a) {
     case 'nav': if (sheetOpen) closeSheet(); view = ds.v; render(); window.scrollTo(0, 0); break;
@@ -1052,6 +1109,7 @@ document.addEventListener('click', async e => {
     case 'unpay': unpay(ds.mid); break;
     case 'unskip': { const f = S.fixed.find(f => f.id === ds.id); f.skip = (f.skip || []).filter(y => y !== curYM); commit('Reactivado para este mes'); break; }
     case 'filter': movFilter = ds.f; render(); break;
+    case 'del': delItem(ds.k, ds.id); break;
     case 'loantab': loanTab = ds.d; render(); break;
     case 'show-overdue': showOverdue(); break;
     case 'settings': settingsSheet(); break;
