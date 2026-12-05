@@ -279,6 +279,33 @@ nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs 
 .swpad{padding:12px 14px;border-radius:16px}
 .card{overflow:hidden}.list>.sw{margin:0 -14px}.list>.sw>.sw-row{padding-left:14px;padding-right:14px}
 .hint{text-align:center;font-size:11.5px;color:var(--muted);margin:10px 0 0}
+
+/* Dashboard */
+.hero .hrow{display:flex;justify-content:space-between;align-items:center}
+.hero .pill{font-size:11px;font-weight:600;background:rgba(255,255,255,.14);padding:3px 9px;border-radius:99px}
+.hero .flow{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.08);border-radius:12px;padding:9px 12px}
+.hero .flow>div:not(.sep){flex:1}
+.hero .flow small{display:block;font-size:11px;opacity:.75}
+.hero .flow b{font-size:14.5px;font-weight:650}
+.hero .flow .sep{width:1px;align-self:stretch;background:rgba(255,255,255,.15)}
+.hero .close{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:12px;padding-top:11px;border-top:1px dashed rgba(255,255,255,.2)}
+.hero .close small{font-size:12px;opacity:.8;line-height:1.25;display:block}
+.hero .close b{font-size:18px;font-weight:750;white-space:nowrap}
+.hero .close b.neg{color:#ff8a8a}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.tile{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:11px 12px;text-align:left;display:flex;flex-direction:column;gap:1px;min-width:0}
+.tile .ti{width:26px;height:26px;border-radius:8px;background:var(--chip);display:grid;place-items:center;font-size:13px;margin-bottom:6px}
+.tile .ti.out{background:var(--out-soft);color:var(--out)}.tile .ti.in{background:var(--in-soft);color:var(--in)}
+.tile small{font-size:11.5px;color:var(--muted);font-weight:600}
+.tile b{font-size:16px;font-weight:700;letter-spacing:-.2px}
+.tile em{font-style:normal;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile em.out{color:var(--out)}
+.tile:active{transform:scale(.98)}
+.card h3 .muted{font-size:13px}
+.ghead{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;color:var(--muted);margin:10px 0 0;text-transform:uppercase;letter-spacing:.3px}
+.ghead span{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--text)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.r{background:var(--out)}.dot.y{background:#e0a800}.dot.g{background:var(--muted)}
 </style>
 </head>
 <body>
@@ -535,28 +562,27 @@ function movRow(m) {
 
 function renderHome() {
   const ym = curYM, ms = S.movs.filter(m => ymOf(m.date) === ym);
+  const t = todayISO(), nowYM = ymOf(t), isNow = ym === nowYM;
+  const mes = MES[+ym.slice(5) - 1].toLowerCase();
   const inc = sum(ms.filter(m => m.type === 'in')), exp = sum(ms.filter(m => m.type === 'out'));
-  const pend = pendingFor(ym);
-  const porPagar = sum(pend.filter(p => p.type === 'out')), porCobrar = sum(pend.filter(p => p.type === 'in'));
-  const proj = inc - exp + porCobrar - porPagar;
-  const venc = overdueAll();
-  const vencOut = venc.filter(v => v.type === 'out');
+  const saldo = inc - exp;
+  // Pendientes: los del mes + (si es el mes actual) los atrasados de meses anteriores
+  const seen = new Set(), pend = [];
+  const add = it => { const k = it.k + '|' + it.id + '|' + it.x; if (!seen.has(k)) { seen.add(k); pend.push(it); } };
+  if (isNow) overdueAll().forEach(add);
+  pendingFor(ym).forEach(add);
+  pend.sort((a, b) => a.due.localeCompare(b.due));
+  const pOut = pend.filter(p => p.type === 'out'), pIn = pend.filter(p => p.type === 'in');
+  const porPagar = sum(pOut), porCobrar = sum(pIn);
+  const proj = saldo + porCobrar - porPagar;
   const isEmpty = !S.movs.length && !S.fixed.length && !S.loans.length;
   let h = '';
 
   if (deferredInstall && !S.settings.hideInstall) h += `<div class="banner">📲 Instalá la app en tu celular<button data-act="install">Instalar</button><button data-act="hide-install" aria-label="Cerrar" style="margin-left:6px">✕</button></div>`;
 
-  h += `<div class="hero">
-    <div class="lbl">Saldo de ${MES[+ym.slice(5) - 1].toLowerCase()}</div>
-    <div class="big num">${money(inc - exp)}</div>
-    <div class="split">
-      <div><small>↑ Ingresos</small><b class="num">${money(inc)}</b></div>
-      <div><small>↓ Egresos</small><b class="num">${money(exp)}</b></div>
-    </div>
-  </div>`;
-
   if (isEmpty) {
-    return h + `<div class="card empty">
+    return h + `<div class="hero"><div class="lbl">Saldo de ${mes}</div><div class="big num">${money(0)}</div></div>
+    <div class="card empty">
       <div class="e">👋</div><b>¡Bienvenido!</b>Empezá en 3 pasos:
       <ul class="steps">
         <li><span>1</span>Cargá tus <b>&nbsp;fijos&nbsp;</b> (sueldo, alquiler, luz…)</li>
@@ -570,44 +596,67 @@ function renderHome() {
 
   const lb = S.settings.lastBackup;
   if (S.movs.length >= 10 && (!lb || dayDiff(lb) < -30)) h += `<div class="banner">💾 Hace rato no guardás una copia<button data-act="export">Guardar</button></div>`;
-  if (vencOut.length) {
-    h += `<button class="alert" data-act="show-overdue"><span class="ic">⚠️</span><span>${vencOut.length} pago${vencOut.length > 1 ? 's' : ''} vencido${vencOut.length > 1 ? 's' : ''} · ${money(sum(vencOut))}<small>Tocá para verlos y marcarlos</small></span></button>`;
-  }
 
-  h += `<div class="card"><h3>Lo que falta este mes</h3>
-    <div class="stats3">
-      <div class="stat"><small>Por pagar</small><b class="num out">${money(porPagar)}</b></div>
-      <div class="stat"><small>Por cobrar</small><b class="num in">${money(porCobrar)}</b></div>
-      <div class="stat"><small>Saldo final est.</small><b class="num ${proj < 0 ? 'out' : ''}">${money(proj)}</b></div>
+  // 1) Resumen principal
+  const days = dim(ym), today = isNow ? +t.slice(8) : (ym < nowYM ? days : 0);
+  h += `<div class="hero">
+    <div class="hrow"><span class="lbl">Tu plata en ${mes}</span>${isNow ? `<span class="pill">Quedan ${days - today} días</span>` : ''}</div>
+    <div class="big num">${money(saldo)}</div>
+    <div class="flow">
+      <div><small>Entró</small><b class="num">↑ ${money(inc)}</b></div>
+      <div class="sep"></div>
+      <div><small>Salió</small><b class="num">↓ ${money(exp)}</b></div>
     </div>
-    <div class="list" style="margin-top:8px">${pend.length ? pend.map(p => pendRow(p)).join('') : '<div class="empty" style="padding:18px 0 6px">✅ Todo al día este mes</div>'}</div>
+    <div class="close">
+      <div><small>${pend.length ? 'Si pagás y cobrás lo pendiente, cerrás el mes con' : 'Cerrás el mes con'}</small></div>
+      <b class="num ${proj < 0 ? 'neg' : ''}">${money(proj)}</b>
+    </div>
   </div>`;
 
-  // Categorías
+  // 2) Tarjetas rápidas
+  let debo = 0, nDebo = 0;
+  S.loans.forEach(l => { if (l.dir === 'debo') { const st = loanStats(l); if (st.remaining > 0) { debo += st.remaining; nDebo++; } } });
+  const next = pOut.find(p => p.due >= t) || pOut[0];
+  const late = pend.filter(p => p.due < t);
+  h += `<div class="tiles">
+    <button class="tile" data-act="goto-pend"><span class="ti out">⬇</span><small>Por pagar</small><b class="num out">${money(porPagar)}</b><em>${pOut.length ? pOut.length + ' pago' + (pOut.length > 1 ? 's' : '') + ' en ' + mes : 'Nada pendiente'}</em></button>
+    <button class="tile" data-act="goto-pend"><span class="ti in">⬆</span><small>Por cobrar</small><b class="num in">${money(porCobrar)}</b><em>${pIn.length ? pIn.length + ' ingreso' + (pIn.length > 1 ? 's' : '') + ' esperado' + (pIn.length > 1 ? 's' : '') : 'Nada pendiente'}</em></button>
+    <button class="tile" ${next ? `data-act="pay" data-k="${next.k}" data-id="${next.id}" data-x="${next.x}"` : ''}><span class="ti">📅</span><small>Próximo pago</small>${next ? `<b class="num">${money(next.amount)}</b><em class="${next.due < t ? 'out' : ''}">${esc(next.name)} · ${next.due < t ? 'vencido' : dayDiff(next.due) === 0 ? 'hoy' : shortD(next.due)}</em>` : '<b>—</b><em>Sin pagos</em>'}</button>
+    <button class="tile" data-act="nav" data-v="loans"><span class="ti">🏦</span><small>Deuda en préstamos</small><b class="num">${money(debo)}</b><em>${nDebo ? nDebo + ' préstamo' + (nDebo > 1 ? 's' : '') + ' activo' + (nDebo > 1 ? 's' : '') : 'Sin deudas 🎉'}</em></button>
+  </div>`;
+
+  // 3) Agenda de pendientes
+  h += `<div class="card" id="pendcard"><h3>Pendientes de ${mes}<span class="muted" style="font-weight:600">${pend.length}</span></h3>`;
+  if (!pend.length) h += `<div class="empty" style="padding:14px 0 4px">✅ Todo al día en ${mes}</div>`;
+  else {
+    const groups = isNow ? [
+      ['Vencidos', 'r', pend.filter(p => p.due < t)],
+      ['Próximos 7 días', 'y', pend.filter(p => p.due >= t && dayDiff(p.due) <= 7)],
+      ['Más adelante', 'g', pend.filter(p => dayDiff(p.due) > 7)]
+    ] : [[ym < nowYM ? 'Quedaron sin marcar' : 'Programados', ym < nowYM ? 'r' : 'g', pend]];
+    groups.forEach(([title, c, items]) => {
+      if (!items.length) return;
+      h += `<div class="ghead"><i class="dot ${c}"></i>${title}<span class="num">${money(sum(items.filter(i => i.type === 'out')))}${items.some(i => i.type === 'in') ? ` · <span class="in">+${money(sum(items.filter(i => i.type === 'in')))}</span>` : ''}</span></div>
+        <div class="list">${items.map(p => pendRow(p)).join('')}</div>`;
+    });
+  }
+  h += `</div>`;
+
+  // 4) Gastos por categoría
   const byCat = {};
   ms.filter(m => m.type === 'out').forEach(m => byCat[m.cat] = (byCat[m.cat] || 0) + m.amount);
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   if (cats.length) {
     const max = cats[0][1];
-    h += `<div class="card"><h3>¿En qué se fue la plata?</h3>${cats.slice(0, 8).map(([c, v]) => `
+    h += `<div class="card"><h3>¿En qué gastaste?<span class="muted num" style="font-weight:600">${money(exp)}</span></h3>${cats.slice(0, 6).map(([c, v]) => `
       <div class="bar"><div class="top"><span>${catEmoji(c, 'out')} ${esc(c)}</span><span class="num"><b>${money(v)}</b> <span class="muted">${Math.round(v / exp * 100)}%</span></span></div>
       <div class="track"><div class="fill" style="width:${Math.max(3, v / max * 100)}%"></div></div></div>`).join('')}</div>`;
   }
 
-  // Préstamos resumen
-  if (S.loans.length) {
-    let debo = 0, meDeben = 0;
-    S.loans.forEach(l => { const st = loanStats(l); if (l.dir === 'debo') debo += st.remaining; else meDeben += st.remaining; });
-    h += `<div class="card"><h3>Préstamos <button class="link" data-act="nav" data-v="loans">Ver todos ›</button></h3>
-      <div class="grid2">
-        <div class="stat"><small>Todavía debo</small><b class="num out">${money(debo)}</b></div>
-        <div class="stat"><small>Me deben</small><b class="num in">${money(meDeben)}</b></div>
-      </div></div>`;
-  }
-
-  const last = [...ms].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 5);
+  // 5) Últimos movimientos
+  const last = [...ms].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 4);
   h += `<div class="card"><h3>Últimos movimientos <button class="link" data-act="nav" data-v="movs">Ver todos ›</button></h3>
-    <div class="list">${last.length ? last.map(movRow).join('') : '<div class="muted" style="padding:8px 0">Sin movimientos este mes.</div>'}</div></div>`;
+    <div class="list">${last.length ? last.map(movRow).join('') : '<div class="muted" style="padding:8px 0">Sin movimientos este mes. Tocá + para anotar.</div>'}</div></div>`;
   return h;
 }
 
@@ -1036,7 +1085,7 @@ function settingsSheet() {
     <button class="setrow" data-act="import"><span>📂 Restaurar copia<small>Reemplaza los datos actuales</small></span>›</button>
     <button class="setrow" data-act="csv"><span>📊 Exportar a Excel (CSV)<small>Todos los movimientos</small></span>›</button>
     <button class="setrow" data-act="wipe" style="color:var(--out)"><span>🗑️ Borrar todo<small>No se puede deshacer</small></span>›</button>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.4</p>`, sh => {
+    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.5</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
     $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
@@ -1165,6 +1214,7 @@ document.addEventListener('click', async e => {
     case 'loantab': loanTab = ds.d; render(); break;
     case 'loantype': loanType = ds.t; render(); break;
     case 'show-overdue': showOverdue(); break;
+    case 'goto-pend': { const c = $('#pendcard'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 120, behavior: 'smooth' }); break; }
     case 'settings': settingsSheet(); break;
     case 'export': S.settings.lastBackup = todayISO(); save(); download(`mis-gastos-backup-${todayISO()}.json`, JSON.stringify(S, null, 1), 'application/json'); toast('Copia descargada'); break;
     case 'import': $('#importfile').click(); break;
