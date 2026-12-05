@@ -209,6 +209,63 @@ nav.tabs .fab:active{transform:scale(.94)}
 .banner{background:var(--chip);color:var(--text)}.banner button{color:var(--text)}
 [data-theme=dark] .field input,[data-theme=dark] .field select{background:#0b0b0b}
 [data-theme=dark] input[type=date],[data-theme=dark] input[type=month]{color-scheme:dark}
+
+/* Tipografía */
+@font-face{font-family:'InterV';src:url(fonts/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'ManropeV';src:url(fonts/manrope.woff2) format('woff2');font-weight:200 800;font-display:swap}
+:root{--font:'InterV',system-ui,sans-serif}
+[data-font=manrope]{--font:'ManropeV',system-ui,sans-serif}
+[data-font=system]{--font:'SamsungOne','Samsung Sans',system-ui,-apple-system,Roboto,'Segoe UI',sans-serif}
+html,body,button,input,select{font-family:var(--font)}
+body{font-size:15px;-webkit-font-smoothing:antialiased;font-feature-settings:'cv11','ss01'}
+.num{font-feature-settings:'tnum'}
+
+/* Compacto */
+header{padding:calc(env(safe-area-inset-top) + 6px) 14px 6px}
+.toprow h1{font-size:20px;font-weight:700;letter-spacing:-.4px}
+.iconbtn{width:36px;height:36px}.iconbtn svg{width:19px;height:19px}
+.monthbar{margin-top:8px;padding:2px;border-radius:12px}
+.monthbar button{width:38px;height:32px;font-size:20px}
+.monthbar .ml{font-size:14.5px;font-weight:650;line-height:1.15}
+.monthbar .ml small{font-size:11px}
+main{padding:2px 14px calc(92px + env(safe-area-inset-bottom))}
+.card{padding:12px 14px;margin:10px 0;border-radius:16px}
+.card h3{font-size:14px;margin-bottom:6px}
+.hero{padding:14px 16px;border-radius:18px;margin:8px 0 10px}
+.hero .lbl{font-size:12px}
+.hero .big{font-size:28px;font-weight:750;letter-spacing:-.8px;margin:0 0 10px}
+.hero .split>div{padding:8px 10px;border-radius:12px}
+.hero .split small{font-size:11px}.hero .split b{font-size:14.5px;font-weight:650}
+.stat{padding:8px 9px;border-radius:10px}.stat small{font-size:11px}.stat b{font-size:13px;font-weight:650}
+.row{gap:10px;padding:8px 0}
+.ava{width:34px;height:34px;border-radius:10px;font-size:17px}
+.row .t{font-size:14.5px;font-weight:600;letter-spacing:-.1px}
+.row .s{font-size:12px}
+.row .amt{font-size:14px;font-weight:650}
+.row .amt small{font-size:10.5px}
+.check{width:28px;height:28px;font-size:15px;border-width:1.5px}
+.tag{font-size:10px;padding:1px 6px;font-weight:650}
+.dayhead{margin:12px 4px 5px;font-size:12px}
+.bar{margin:7px 0}.bar .top{font-size:13px;margin-bottom:4px}.bar .track{height:6px}
+.progress{height:7px;margin:8px 0 5px}
+.chip{padding:6px 12px;font-size:13px}
+.search{padding:10px 12px;margin:8px 0 2px;font-size:14px}
+.seg button{padding:8px;font-size:14px}
+.btn{padding:12px;font-size:15px;border-radius:13px;margin-top:12px}
+.alert,.banner{padding:10px 12px;margin:10px 0;font-size:14px}
+.loan .name{font-size:15px}.loan .who,.loan .meta{font-size:12px}
+.next{margin-top:10px;padding-top:10px}.next .paybtn{padding:7px 12px;font-size:13px}
+nav.tabs{padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+nav.tabs button{font-size:10.5px}nav.tabs button svg{width:21px;height:21px}
+nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs .fab svg{width:26px;height:26px}
+.sheet{padding:6px 16px calc(14px + env(safe-area-inset-bottom))}
+.sheet h2{font-size:17px;margin-bottom:10px}
+.field{margin:9px 0}.field label{font-size:12px;margin-bottom:4px}
+.field input,.field select{padding:10px 12px;font-size:15px;border-radius:11px}
+.amount input{font-size:32px}
+.cats{gap:6px}.cat{padding:7px 2px;font-size:10.5px;border-radius:11px}.cat i{font-size:19px}
+.setrow{padding:11px 0;font-size:14.5px}
+.toast{bottom:calc(80px + env(safe-area-inset-bottom));padding:11px 14px;font-size:14px}
 </style>
 </head>
 <body>
@@ -416,6 +473,7 @@ const TITLES = { home: 'Inicio', movs: 'Movimientos', fixed: 'Fijos mensuales', 
 function applyTheme() {
   const t = S.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.settings.theme;
   document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.font = S.settings.font || 'inter';
   $('meta[name=theme-color]').content = t === 'dark' ? '#000000' : '#f2f2f2';
 }
 function render() {
@@ -904,6 +962,7 @@ function settingsSheet() {
   const nM = S.movs.length;
   openSheet(sheetTitle('Ajustes') + `
     <div class="setrow"><span>Moneda</span><select id="s-cur"><option value="Gs" ${S.settings.cur === 'Gs' ? 'selected' : ''}>Guaraníes (Gs.)</option><option value="USD" ${S.settings.cur === 'USD' ? 'selected' : ''}>Dólares (US$)</option></select></div>
+    <div class="setrow"><span>Letra</span><select id="s-font"><option value="inter" ${(S.settings.font || 'inter') === 'inter' ? 'selected' : ''}>Inter</option><option value="manrope" ${S.settings.font === 'manrope' ? 'selected' : ''}>Manrope</option><option value="system" ${S.settings.font === 'system' ? 'selected' : ''}>La del celular</option></select></div>
     <div class="setrow"><span>Tema</span><select id="s-theme"><option value="auto" ${S.settings.theme === 'auto' ? 'selected' : ''}>Automático</option><option value="light" ${S.settings.theme === 'light' ? 'selected' : ''}>Claro</option><option value="dark" ${S.settings.theme === 'dark' ? 'selected' : ''}>Oscuro</option></select></div>
     ${deferredInstall ? '<button class="setrow" data-act="install"><span>📲 Instalar app<small>Agregala a tu pantalla de inicio</small></span>›</button>' : ''}
     <button class="setrow" data-act="ios-help"><span>📱 Cómo instalar en iPhone / Android<small>Para usarla como app y sin internet</small></span>›</button>
@@ -916,6 +975,7 @@ function settingsSheet() {
     <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.0</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
+    $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
   });
 }
 function download(name, text, type) {
