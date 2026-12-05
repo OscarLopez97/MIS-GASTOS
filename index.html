@@ -786,14 +786,32 @@ function renderFixed() {
     <div class="meta" style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Pagado <b class="num" style="color:var(--text)">${money(paidOut)}</b></span><span class="muted">Falta <b class="num out">${money(totOut - paidOut)}</b></span></div>
     ${inF.length ? `<div style="margin-top:10px;font-size:13px" class="muted">Ingresos fijos esperados: <b class="num in">${money(sum(inF))}</b></div>` : ''}
   </div>`;
-  // Saldo corrido: arranca con los ingresos fijos y se va restando cada gasto fijo y cada cuota del mes
+  // Saldo corrido. Dos modos:
+  //  - 'fijos': arranca con los ingresos fijos y resta cada gasto fijo y cada cuota del mes
+  //  - 'hoy':   arranca con lo que tenés ahora (entró − salió este mes), suma lo que falta cobrar
+  //             y resta solo lo que falta pagar (lo ya pagado ya está descontado de tu plata)
   const b = fixedBalance(ym), mes = MES[+ym.slice(5) - 1].toLowerCase();
-  let run = b.inc;
+  const mode = S.settings.fixMode === 'fijos' ? 'fijos' : 'hoy';
+  const msM = S.movs.filter(m => ymOf(m.date) === ym);
+  const saldo = sum(msM.filter(m => m.type === 'in')) - sum(msM.filter(m => m.type === 'out'));
+  const pendFix = t => sum(S.fixed.filter(f => f.type === t && fixedActive(f, ym) && !fixedMov(f, ym)), f => f.amount);
+  const hoyFinal = saldo + pendFix('in') - pendFix('out') - sum(monthCuotas(ym).list.filter(c => !c.mv));
+  let run = mode === 'hoy' ? saldo : b.inc;
   const quedaTxt = v => `<small class="${v < 0 ? 'out' : ''}">${v < 0 ? 'falta' : 'queda'} ${money(Math.abs(v))}</small>`;
+  // Aplica un monto al saldo corrido y devuelve el texto de abajo del monto
+  const step = (amount, isIn, done) => {
+    if (mode === 'hoy' && done) return `<small>ya ${isIn ? 'sumado' : 'descontado'}</small>`;
+    run += isIn ? amount : -amount;
+    return quedaTxt(run);
+  };
+  h += `<div class="seg sub" style="margin-top:12px">
+    <button class="${mode === 'hoy' ? 'on' : ''}" data-act="fixmode" data-m="hoy">💵 Con lo que tengo<br><small class="num">${money(saldo)}</small></button>
+    <button class="${mode === 'fijos' ? 'on' : ''}" data-act="fixmode" data-m="fijos">💼 Con ingresos fijos<br><small class="num">${money(b.inc)}</small></button>
+  </div>`;
   const section = (title, list, total, running) => !list.length ? '' : `<div class="dayhead"><span>${title}</span>${total != null ? `<span class="num">${total}</span>` : ''}</div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${list.map(f => {
     const active = fixedActive(f, ym), mv = fixedMov(f, ym), due = fixedDue(f, ym);
     let queda = '';
-    if (running && active) { run -= fixedAmt(f, ym); queda = quedaTxt(run); }
+    if (running && active) queda = step(fixedAmt(f, ym), f.type === 'in', !!mv);
     const skipped = (f.skip || []).includes(ym);
     let status, chk = '';
     if (f.active === false) status = '<span class="tag">Pausado</span>';
@@ -806,26 +824,27 @@ function renderFixed() {
     else if (skipped) chk = `<button class="check" data-act="unskip" data-id="${f.id}" aria-label="Reactivar este mes" style="font-size:14px;color:var(--muted)">↺</button>`;
     return `<div class="sw"><button class="sw-del" data-act="del" data-k="fix" data-id="${f.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="row sw-row"><div class="ava ${f.type}" style="${active || skipped ? '' : 'opacity:.55'}">${catEmoji(f.cat, f.type)}</div>
       <button class="mid" data-act="edit-fix" data-id="${f.id}" style="text-align:left"><div class="t">${esc(f.name)}</div><div class="s">${status.replace('class="tag', 'style="margin:0 4px 0 0" class="tag')}Día ${f.day}</div></button>
-      <div class="amt num ${f.type}">${running && active ? '−' : ''}${money(mv ? mv.amount : f.amount)}${queda}</div>${chk}</div></div>`;
+      <div class="amt num ${f.type}">${running && active ? (f.type === 'in' ? '+' : '−') : ''}${money(mv ? mv.amount : f.amount)}${queda}</div>${chk}</div></div>`;
   }).join('')}</div></div>`;
-  h += section('Ingresos fijos', fx.filter(f => f.type === 'in'), `<span class="in">${money(b.inc)}</span>`);
+  h += section('Ingresos fijos', fx.filter(f => f.type === 'in'), `<span class="in">${money(b.inc)}</span>`, mode === 'hoy');
   h += section('Gastos fijos', fx.filter(f => f.type === 'out'), '−' + money(b.fix), true);
   // Cuotas de préstamos del mes, siguiendo el saldo corrido
   const mc = monthCuotas(ym);
   if (mc.list.length) {
     h += `<div class="dayhead"><span>Cuotas de ${mes}</span><span class="num">−${money(b.cuo)}</span></div><div class="card" style="margin:0;padding:4px 14px"><div class="list">${mc.list.map(c => {
-      run -= c.amount;
+      const queda = step(c.amount, false, !!c.mv);
       const late = !c.mv && dayDiff(c.due) < 0;
       const status = c.mv ? '<span class="tag ok" style="margin:0 4px 0 0">Pagado</span>' : late ? '<span class="tag bad" style="margin:0 4px 0 0">Vencido</span>' : '<span class="tag pend" style="margin:0 4px 0 0">Pendiente</span>';
       const chk = c.mv ? `<button class="check on" data-act="unpay" data-mid="${c.mv.id}" aria-label="Desmarcar">✓</button>` : `<button class="check ${late ? 'due' : ''}" data-act="pay" data-k="loan" data-id="${c.l.id}" data-x="${c.i}" aria-label="Marcar pagado">✓</button>`;
       return `<div class="row"><div class="ava out">${c.l.tipo === 'comercio' ? '🏪' : '🏦'}</div>
         <button class="mid" data-act="loan" data-id="${c.l.id}" style="text-align:left"><div class="t">${esc(c.l.name)}</div><div class="s">${status}Cuota ${c.i}/${c.l.n} · ${shortD(c.due)}</div></button>
-        <div class="amt num out">−${money(c.amount)}${quedaTxt(run)}</div>${chk}</div>`;
+        <div class="amt num out">−${money(c.amount)}${queda}</div>${chk}</div>`;
     }).join('')}</div></div>`;
   }
-  if (b.inc || b.fix || b.cuo) h += `<div class="card bal" style="margin-top:10px"><div class="result ${b.sob < 0 ? 'neg' : ''}" style="margin-top:0">
-      <div><small>${b.sob < 0 ? 'Te falta' : 'Te queda'} en ${mes} después de fijos y cuotas</small><b class="num">${money(Math.abs(b.sob))}</b></div>
-    </div>${b.nBefore ? `<p class="note">No se cuenta${b.nBefore > 1 ? 'n' : ''} ${b.nBefore} cuota${b.nBefore > 1 ? 's' : ''} de ${mes} que ya estaba${b.nBefore > 1 ? 'n' : ''} pagada${b.nBefore > 1 ? 's' : ''}.</p>` : ''}</div>`;
+  if (b.inc || b.fix || b.cuo || saldo) h += `<div class="card bal" style="margin-top:10px"><div class="result ${run < 0 ? 'neg' : ''}" style="margin-top:0">
+      <div><small>${mode === 'hoy' ? `Con lo que tenés hoy (${money(saldo)}), ${run < 0 ? 'te falta' : 'cerrás ' + mes + ' con'}` : `${run < 0 ? 'Te falta' : 'Te queda'} en ${mes} después de fijos y cuotas`}</small><b class="num">${money(Math.abs(run))}</b></div>
+    </div>
+    <p class="note">${mode === 'hoy' ? `Solo con ingresos fijos: ${b.sob < 0 ? 'te faltarían' : 'te quedarían'} <b class="num">${money(Math.abs(b.sob))}</b>.` : `Con lo que tenés hoy (${money(saldo)}) cerrarías con <b class="num">${money(hoyFinal)}</b>.`}</p>${b.nBefore ? `<p class="note">No se cuenta${b.nBefore > 1 ? 'n' : ''} ${b.nBefore} cuota${b.nBefore > 1 ? 's' : ''} de ${mes} que ya estaba${b.nBefore > 1 ? 'n' : ''} pagada${b.nBefore > 1 ? 's' : ''}.</p>` : ''}</div>`;
   h += `<button class="btn sec" data-act="new-fix">+ Nuevo fijo</button><p class="hint">← Deslizá un fijo a la izquierda para borrarlo</p>`;
   return h;
 }
@@ -1327,6 +1346,7 @@ document.addEventListener('click', async e => {
     case 'del': delItem(ds.k, ds.id); break;
     case 'loantab': loanTab = ds.d; render(); break;
     case 'loantype': loanType = ds.t; render(); break;
+    case 'fixmode': S.settings.fixMode = ds.m; save(); render(); break;
     case 'loansec': loanSec = ds.s; render(); window.scrollTo(0, 0); break;
     case 'show-overdue': showOverdue(); break;
     case 'goto-pend': { const c = $('#pendcard'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 120, behavior: 'smooth' }); break; }
