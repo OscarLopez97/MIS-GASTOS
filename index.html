@@ -306,6 +306,9 @@ nav.tabs .fab{width:54px;height:54px;margin-top:-22px;border-width:3px}nav.tabs 
 .ghead span{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--text)}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
 .dot.r{background:var(--out)}.dot.y{background:#e0a800}.dot.g{background:var(--muted)}
+.seg.sub button{font-size:13px;padding:9px 6px}
+.badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:99px;background:var(--out);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-left:3px}
+.badge.g{background:var(--line);color:var(--text)}
 </style>
 </head>
 <body>
@@ -416,7 +419,7 @@ let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
 let curYM = ymOf(todayISO());
 let view = 'home';
-let movFilter = 'all', movSearch = '', loanTab = 'debo', loanType = 'all';
+let movFilter = 'all', movSearch = '', loanTab = 'debo', loanType = 'all', loanSec = 'pend';
 const TIPOS = { banco: ['Banco', '🏦'], comercio: ['Comercio', '🏪'] };
 let deferredInstall = null;
 
@@ -738,6 +741,7 @@ function renderLoans() {
     </div>`;
   }
   // Pendiente del mes
+  let pendH = '', nPend = 0;
   if (list.length) {
     const ym = curYM, isNow = ym === ymOf(todayISO()), ids = new Set(list.map(l => l.id));
     const pend = [];
@@ -745,17 +749,23 @@ function renderLoans() {
     pend.sort((a, b) => a.due.localeCompare(b.due));
     const paidM = S.movs.filter(m => m.src && m.src.k === 'loan' && ids.has(m.src.id) && ymOf(m.date) === ym);
     const mes = MES[+ym.slice(5) - 1].toLowerCase(), cobra = loanTab !== 'debo';
-    h += `<div class="card"><h3>Pendiente de ${mes} <span class="muted" style="font-weight:600">${pend.length} cuota${pend.length === 1 ? '' : 's'}</span></h3>
+    nPend = pend.length;
+    pendH = `<div class="card"><h3>Pendiente de ${mes} <span class="muted" style="font-weight:600">${pend.length} cuota${pend.length === 1 ? '' : 's'}</span></h3>
       <div class="grid2">
         <div class="stat"><small>${cobra ? 'Por cobrar' : 'Por pagar'}</small><b class="num ${cobra ? 'in' : 'out'}">${money(sum(pend))}</b></div>
         <div class="stat"><small>${cobra ? 'Cobrado' : 'Pagado'} en ${mes}</small><b class="num">${money(sum(paidM))}</b></div>
       </div>
       <div class="list" style="margin-top:4px">${pend.length ? pend.map(p => pendRow(p)).join('') : `<div class="empty" style="padding:14px 0 4px">✅ Todo ${cobra ? 'cobrado' : 'pagado'} en ${mes}</div>`}</div>
-    </div><div class="dayhead"><span>Mis préstamos</span></div>`;
+    </div><p class="hint">Usá ‹ › arriba para ver lo que vence en otros meses</p>`;
   } else if (tabList.length) {
     h += `<div class="empty" style="padding:24px 0 8px">No hay préstamos de este tipo</div>`;
   }
   if (!tabList.length) return h + `<div class="empty"><div class="e">${loanTab === 'debo' ? '🏦' : '🤝'}</div><b>${loanTab === 'debo' ? 'No tenés préstamos cargados' : 'Nadie te debe (por ahora)'}</b>${loanTab === 'debo' ? 'Cargá préstamos del banco, cooperativa, financiera o tarjeta en cuotas.' : 'Anotá la plata que prestaste para no olvidarte de cobrar.'}<button class="btn" data-act="new-loan">+ Nuevo préstamo</button></div>`;
+  if (list.length) h += `<div class="seg sub" style="margin-top:10px">
+    <button class="${loanSec === 'pend' ? 'on' : ''}" data-act="loansec" data-s="pend">📅 Pendiente del mes${nPend ? ` <span class="badge">${nPend}</span>` : ''}</button>
+    <button class="${loanSec === 'list' ? 'on' : ''}" data-act="loansec" data-s="list">📋 Mis préstamos <span class="badge g">${list.length}</span></button>
+  </div>`;
+  if (loanSec === 'pend' && list.length) return h + pendH;
   const sorted = list.map(l => ({ l, st: loanStats(l) })).sort((a, b) => (!a.st.next) - (!b.st.next) || (a.st.next ? loanDue(a.l, a.st.next) : '').localeCompare(b.st.next ? loanDue(b.l, b.st.next) : ''));
   sorted.forEach(({ l, st }) => {
     const nd = st.next ? loanDue(l, st.next) : null;
@@ -1085,7 +1095,7 @@ function settingsSheet() {
     <button class="setrow" data-act="import"><span>📂 Restaurar copia<small>Reemplaza los datos actuales</small></span>›</button>
     <button class="setrow" data-act="csv"><span>📊 Exportar a Excel (CSV)<small>Todos los movimientos</small></span>›</button>
     <button class="setrow" data-act="wipe" style="color:var(--out)"><span>🗑️ Borrar todo<small>No se puede deshacer</small></span>›</button>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.5</p>`, sh => {
+    <p class="muted" style="text-align:center;font-size:12px;margin-top:16px">Mis Gastos · v1.6</p>`, sh => {
     $('#s-cur', sh).onchange = e => { S.settings.cur = e.target.value; commit('Moneda actualizada'); };
     $('#s-theme', sh).onchange = e => { S.settings.theme = e.target.value; applyTheme(); save(); };
     $('#s-font', sh).onchange = e => { S.settings.font = e.target.value; applyTheme(); save(); };
@@ -1213,6 +1223,7 @@ document.addEventListener('click', async e => {
     case 'del': delItem(ds.k, ds.id); break;
     case 'loantab': loanTab = ds.d; render(); break;
     case 'loantype': loanType = ds.t; render(); break;
+    case 'loansec': loanSec = ds.s; render(); window.scrollTo(0, 0); break;
     case 'show-overdue': showOverdue(); break;
     case 'goto-pend': { const c = $('#pendcard'); if (c) window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 120, behavior: 'smooth' }); break; }
     case 'settings': settingsSheet(); break;
