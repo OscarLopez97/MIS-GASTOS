@@ -376,7 +376,8 @@ let S = load();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar'); } };
 let curYM = ymOf(todayISO());
 let view = 'home';
-let movFilter = 'all', movSearch = '', loanTab = 'debo';
+let movFilter = 'all', movSearch = '', loanTab = 'debo', loanType = 'all';
+const TIPOS = { banco: ['Banco', '🏦'], comercio: ['Comercio', '🏪'] };
 let deferredInstall = null;
 
 /* ============ Moneda ============ */
@@ -449,7 +450,7 @@ function itemFix(f, ym) {
   return { k: 'fix', id: f.id, x: ym, name: f.name, emoji: catEmoji(f.cat, f.type), amount: f.amount, type: f.type, due: fixedDue(f, ym), sub: 'Fijo' };
 }
 function itemLoan(l, i) {
-  return { k: 'loan', id: l.id, x: i, name: l.name, emoji: l.dir === 'debo' ? '🏦' : '🤝', amount: l.cuota, type: l.dir === 'debo' ? 'out' : 'in', due: loanDue(l, i), sub: `Cuota ${i}/${l.n}` };
+  return { k: 'loan', id: l.id, x: i, name: l.name, emoji: l.dir !== 'debo' ? '🤝' : (l.tipo === 'comercio' ? '🏪' : '🏦'), amount: l.cuota, type: l.dir === 'debo' ? 'out' : 'in', due: loanDue(l, i), sub: `Cuota ${i}/${l.n}` };
 }
 function pendingFor(ym) {
   const items = [];
@@ -492,7 +493,6 @@ function applyTheme() {
 function render() {
   $('#title').textContent = TITLES[view];
   $$('nav.tabs [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === view));
-  $('#monthbar').classList.toggle('hidden', view === 'loans');
   const isNow = curYM === ymOf(todayISO());
   $('#monthlabel').innerHTML = esc(ymLabel(curYM)) + (isNow ? '<small>Mes actual</small>' : '<small>Volver a hoy</small>');
   const v = $('#view');
@@ -658,7 +658,9 @@ function renderFixed() {
 }
 
 function renderLoans() {
-  const list = S.loans.filter(l => l.dir === loanTab);
+  const tabList = S.loans.filter(l => l.dir === loanTab);
+  if (loanTab !== 'debo') loanType = 'all';
+  const list = tabList.filter(l => loanType === 'all' || l.tipo === loanType);
   const all = S.loans.map(l => ({ l, st: loanStats(l) }));
   const debo = sum(all.filter(x => x.l.dir === 'debo'), x => x.st.remaining);
   const meDeben = sum(all.filter(x => x.l.dir === 'medeben'), x => x.st.remaining);
@@ -666,12 +668,37 @@ function renderLoans() {
     <button class="${loanTab === 'debo' ? 'on out' : ''}" data-act="loantab" data-d="debo">Yo debo<br><small class="num">${money(debo)}</small></button>
     <button class="${loanTab === 'medeben' ? 'on in' : ''}" data-act="loantab" data-d="medeben">Me deben<br><small class="num">${money(meDeben)}</small></button>
   </div>`;
-  if (!list.length) return h + `<div class="empty"><div class="e">${loanTab === 'debo' ? '🏦' : '🤝'}</div><b>${loanTab === 'debo' ? 'No tenés préstamos cargados' : 'Nadie te debe (por ahora)'}</b>${loanTab === 'debo' ? 'Cargá préstamos del banco, cooperativa, financiera o tarjeta en cuotas.' : 'Anotá la plata que prestaste para no olvidarte de cobrar.'}<button class="btn" data-act="new-loan">+ Nuevo préstamo</button></div>`;
+  if (loanTab === 'debo' && tabList.length) {
+    const tot = t => sum(tabList.filter(l => l.tipo === t), l => loanStats(l).remaining);
+    h += `<div class="chips" style="margin-top:8px">
+      <button class="chip ${loanType === 'all' ? 'on' : ''}" data-act="loantype" data-t="all">Todos</button>
+      ${Object.entries(TIPOS).map(([k, [n, e]]) => `<button class="chip ${loanType === k ? 'on' : ''}" data-act="loantype" data-t="${k}">${e} ${n} · ${money(tot(k))}</button>`).join('')}
+    </div>`;
+  }
+  // Pendiente del mes
+  if (list.length) {
+    const ym = curYM, isNow = ym === ymOf(todayISO()), ids = new Set(list.map(l => l.id));
+    const pend = [];
+    list.forEach(l => { const paid = loanPaid(l); for (let i = 1; i <= l.n; i++) { if (isPaidCuota(l, i, paid)) continue; const due = loanDue(l, i); if (ymOf(due) === ym || (isNow && due < ym + '-01')) pend.push(itemLoan(l, i)); } });
+    pend.sort((a, b) => a.due.localeCompare(b.due));
+    const paidM = S.movs.filter(m => m.src && m.src.k === 'loan' && ids.has(m.src.id) && ymOf(m.date) === ym);
+    const mes = MES[+ym.slice(5) - 1].toLowerCase(), cobra = loanTab !== 'debo';
+    h += `<div class="card"><h3>Pendiente de ${mes} <span class="muted" style="font-weight:600">${pend.length} cuota${pend.length === 1 ? '' : 's'}</span></h3>
+      <div class="grid2">
+        <div class="stat"><small>${cobra ? 'Por cobrar' : 'Por pagar'}</small><b class="num ${cobra ? 'in' : 'out'}">${money(sum(pend))}</b></div>
+        <div class="stat"><small>${cobra ? 'Cobrado' : 'Pagado'} en ${mes}</small><b class="num">${money(sum(paidM))}</b></div>
+      </div>
+      <div class="list" style="margin-top:4px">${pend.length ? pend.map(p => pendRow(p)).join('') : `<div class="empty" style="padding:14px 0 4px">✅ Todo ${cobra ? 'cobrado' : 'pagado'} en ${mes}</div>`}</div>
+    </div><div class="dayhead"><span>Mis préstamos</span></div>`;
+  } else if (tabList.length) {
+    h += `<div class="empty" style="padding:24px 0 8px">No hay préstamos de este tipo</div>`;
+  }
+  if (!tabList.length) return h + `<div class="empty"><div class="e">${loanTab === 'debo' ? '🏦' : '🤝'}</div><b>${loanTab === 'debo' ? 'No tenés préstamos cargados' : 'Nadie te debe (por ahora)'}</b>${loanTab === 'debo' ? 'Cargá préstamos del banco, cooperativa, financiera o tarjeta en cuotas.' : 'Anotá la plata que prestaste para no olvidarte de cobrar.'}<button class="btn" data-act="new-loan">+ Nuevo préstamo</button></div>`;
   const sorted = list.map(l => ({ l, st: loanStats(l) })).sort((a, b) => (!a.st.next) - (!b.st.next) || (a.st.next ? loanDue(a.l, a.st.next) : '').localeCompare(b.st.next ? loanDue(b.l, b.st.next) : ''));
   sorted.forEach(({ l, st }) => {
     const nd = st.next ? loanDue(l, st.next) : null;
     h += `<div class="card sw swcard"><button class="sw-del" data-act="del" data-k="loan" data-id="${l.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Borrar</button><div class="sw-row swpad"><button class="loan" data-act="loan" data-id="${l.id}">
-      <div class="head"><div><div class="name">${esc(l.name)}</div><div class="who">${esc(l.who || '')}${l.who ? ' · ' : ''}Cuota ${money(l.cuota)}</div></div>
+      <div class="head"><div><div class="name">${esc(l.name)}${l.dir !== 'debo' ? '' : l.tipo ? `<span class="tag">${TIPOS[l.tipo][1]} ${TIPOS[l.tipo][0]}</span>` : '<span class="tag pend" data-act="edit-loan" data-id="' + l.id + '">Elegir tipo</span>'}</div><div class="who">${esc(l.who || '')}${l.who ? ' · ' : ''}Cuota ${money(l.cuota)}</div></div>
       <div class="amt num ${l.dir === 'debo' ? 'out' : 'in'}" style="text-align:right;font-weight:800">${money(st.remaining)}<small class="muted" style="display:block;font-weight:500;font-size:11.5px">${l.dir === 'debo' ? 'restante' : 'por cobrar'}</small></div></div>
       <div class="progress"><div style="width:${st.pct}%"></div></div>
       <div class="meta"><span>${st.paidCount}/${l.n} cuotas</span><span>${Math.round(st.pct)}%</span></div>
@@ -832,18 +859,20 @@ function fixForm(id) {
   });
 }
 
+function whoLbl(dir, tipo) { return dir !== 'debo' ? '¿Quién te debe?' : tipo === 'comercio' ? 'Comercio / tienda' : 'Banco / financiera'; }
 function loanForm(id) {
   const l = id ? S.loans.find(x => x.id === id) : null;
-  const d = l ? { ...l } : { dir: loanTab, name: '', who: '', principal: 0, cuota: 0, n: 12, first: dueInMonth(addMonths(ymOf(todayISO()), 1), new Date().getDate()), prepaid: 0 };
+  const d = l ? { ...l } : { dir: loanTab, tipo: loanType !== 'all' ? loanType : 'banco', name: '', who: '', principal: 0, cuota: 0, n: 12, first: dueInMonth(addMonths(ymOf(todayISO()), 1), new Date().getDate()), prepaid: 0 };
   const inm = S.settings.cur === 'USD' ? 'decimal' : 'numeric';
   openSheet(sheetTitle(l ? 'Editar préstamo' : 'Nuevo préstamo') + `
     <div class="seg"><button type="button" class="${d.dir === 'debo' ? 'on out' : ''}" data-dir="debo">🏦 Yo debo</button><button type="button" class="${d.dir === 'medeben' ? 'on in' : ''}" data-dir="medeben">🤝 Me deben</button></div>
+    <div class="field ${d.dir === 'debo' ? '' : 'hidden'}" id="l-tipof"><label>¿De qué tipo es?</label><div class="seg">${Object.entries(TIPOS).map(([k, [n, e]]) => `<button type="button" data-tipo="${k}" class="${d.tipo === k ? 'on' : ''}">${e} ${n}</button>`).join('')}</div></div>
     <div class="field"><label>Nombre</label><input id="l-name" placeholder="Ej: Préstamo auto, Tarjeta, Juan…" value="${esc(d.name)}" maxlength="50"></div>
-    <div class="field"><label id="l-wholbl">${d.dir === 'debo' ? 'Banco / financiera / persona' : '¿Quién te debe?'} (opcional)</label><input id="l-who" value="${esc(d.who)}" maxlength="50"></div>
+    <div class="field"><label id="l-wholbl">${whoLbl(d.dir, d.tipo)} (opcional)</label><input id="l-who" value="${esc(d.who)}" maxlength="50"></div>
     <div class="grid2">
       <div class="field"><label>Monto de cada cuota</label><input id="l-cuota" class="amt-in" inputmode="${inm}" placeholder="0" value="${amountToInput(d.cuota)}"></div>
       <div class="field"><label>Cantidad de cuotas</label><input id="l-n" type="number" inputmode="numeric" min="1" max="360" value="${d.n}"></div>
-      <div class="field"><label>1ª cuota vence</label><input id="l-first" type="date" value="${d.first}"></div>
+      <div class="field"><label id="l-firstlbl">${(d.prepaid || 0) > 0 ? `Cuota ${(+d.prepaid) + 1} vence` : '1ª cuota vence'}</label><input id="l-first" type="date" value="${(d.prepaid || 0) > 0 && (+d.prepaid) < d.n ? loanDue(d, (+d.prepaid) + 1) : d.first}"></div>
       <div class="field"><label>Cuotas ya pagadas</label><input id="l-pre" type="number" inputmode="numeric" min="0" value="${d.prepaid || 0}"></div>
     </div>
     <div class="field"><label id="l-plbl">${d.dir === 'debo' ? 'Monto que recibiste' : 'Monto que prestaste'} (opcional, para ver el interés)</label><input id="l-principal" class="amt-in" inputmode="${inm}" placeholder="0" value="${amountToInput(d.principal)}"></div>
@@ -851,9 +880,15 @@ function loanForm(id) {
     ${l ? '' : `<label class="toggle"><span id="l-regtxt"></span><input type="checkbox" id="l-reg"></label>`}
     <button class="btn" id="l-save">${l ? 'Guardar cambios' : 'Crear préstamo'}</button>
     ${l ? '<button class="btn danger" id="l-del">Eliminar préstamo</button>' : ''}`, sh => {
-    let dir = d.dir;
+    let dir = d.dir, tipo = d.tipo || '';
+    $$('[data-tipo]', sh).forEach(b => b.onclick = () => {
+      tipo = b.dataset.tipo;
+      $$('[data-tipo]', sh).forEach(x => x.className = x.dataset.tipo === tipo ? 'on' : '');
+      $('#l-wholbl', sh).textContent = whoLbl(dir, tipo) + ' (opcional)';
+    });
     $$('.amt-in', sh).forEach(a => a.addEventListener('input', () => { liveFormat(a); calc(); }));
     ['#l-n', '#l-pre'].forEach(s => $(s, sh).addEventListener('input', calc));
+    $('#l-pre', sh).addEventListener('input', () => { const k = Math.round(+$('#l-pre', sh).value || 0); $('#l-firstlbl', sh).textContent = k > 0 ? `Cuota ${k + 1} vence` : '1ª cuota vence'; });
     function calc() {
       const c = parseAmount($('#l-cuota', sh).value), n = +$('#l-n', sh).value || 0, p = parseAmount($('#l-principal', sh).value), pre = Math.min(+$('#l-pre', sh).value || 0, n);
       const tot = c * n;
@@ -866,7 +901,8 @@ function loanForm(id) {
     $$('[data-dir]', sh).forEach(b => b.onclick = () => {
       dir = b.dataset.dir;
       $$('[data-dir]', sh).forEach(x => x.className = x.dataset.dir === dir ? 'on ' + (dir === 'debo' ? 'out' : 'in') : '');
-      $('#l-wholbl', sh).textContent = (dir === 'debo' ? 'Banco / financiera / persona' : '¿Quién te debe?') + ' (opcional)';
+      $('#l-wholbl', sh).textContent = whoLbl(dir, tipo) + ' (opcional)';
+      $('#l-tipof', sh).classList.toggle('hidden', dir !== 'debo');
       $('#l-plbl', sh).textContent = (dir === 'debo' ? 'Monto que recibiste' : 'Monto que prestaste') + ' (opcional, para ver el interés)';
       calc();
     });
@@ -876,7 +912,10 @@ function loanForm(id) {
       if (!name) { toast('Poné un nombre'); return; }
       if (!cuota) { toast('Poné el monto de la cuota'); return; }
       if (!(n >= 1 && n <= 360)) { toast('Cantidad de cuotas inválida'); return; }
-      const rec = { dir, name, who: $('#l-who', sh).value.trim(), cuota, n, first: $('#l-first', sh).value || todayISO(), prepaid: Math.max(0, Math.min(n, Math.round(+$('#l-pre', sh).value || 0))), principal: parseAmount($('#l-principal', sh).value) };
+      if (dir === 'debo' && !tipo) { toast('Elegí si es Banco o Comercio'); return; }
+      const pre = Math.max(0, Math.min(n, Math.round(+$('#l-pre', sh).value || 0))), fd = $('#l-first', sh).value || todayISO();
+      const first = pre > 0 ? dueInMonth(addMonths(ymOf(fd), -pre), +fd.slice(8)) : fd;
+      const rec = { dir, tipo: dir === 'debo' ? tipo : undefined, name, who: $('#l-who', sh).value.trim(), cuota, n, first, prepaid: pre, principal: parseAmount($('#l-principal', sh).value) };
       if (l) Object.assign(l, rec);
       else {
         const nl = { id: uid(), ...rec };
@@ -1111,6 +1150,7 @@ document.addEventListener('click', async e => {
     case 'filter': movFilter = ds.f; render(); break;
     case 'del': delItem(ds.k, ds.id); break;
     case 'loantab': loanTab = ds.d; render(); break;
+    case 'loantype': loanType = ds.t; render(); break;
     case 'show-overdue': showOverdue(); break;
     case 'settings': settingsSheet(); break;
     case 'export': S.settings.lastBackup = todayISO(); save(); download(`mis-gastos-backup-${todayISO()}.json`, JSON.stringify(S, null, 1), 'application/json'); toast('Copia descargada'); break;
